@@ -284,6 +284,28 @@ function chat(ctx, message) {
   });
 }
 
+// ---------- PDF -> matn ----------
+async function pdfToText(base64) {
+  const res = await client.beta.messages.create({
+    model: cfg.model,
+    max_tokens: 32000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: { effort: 'low' },
+    messages: [
+      {
+        role: 'user',
+        content: [
+          { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64 } },
+          { type: 'text', text: 'Bu hujjatdagi barcha matnni o\'zgartirmasdan, to\'liq qaytar. Jadval bo\'lsa — qatorma-qator yoz. Izoh qo\'shma.' },
+        ],
+      },
+    ],
+  }, { timeout: 10 * 60 * 1000 });
+  if (res.stop_reason === 'refusal') throw new Error('PDF ni o\'qib bo\'lmadi.');
+  return res.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+}
+
 // ---------- Sana ----------
 const DateSchema = z.object({ date: z.string().nullable().describe('YYYY-MM-DD yoki tushunarsiz bo\'lsa null') });
 
@@ -310,4 +332,5 @@ module.exports = {
   updateLessons,
   chat,
   parseDate,
+  pdfToText,
 };

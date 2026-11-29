@@ -29,6 +29,12 @@ module.exports = {
   // Ixtiyoriy: Instagram statistikasini avtomatik olish uchun (Windsor.ai)
   windsorApiKey: process.env.WINDSOR_API_KEY || null,
 
+  // Ovozli xabarlar uchun (bittasi yetarli). ElevenLabs o'zbek tilini yaxshiroq taniydi.
+  elevenlabsApiKey: process.env.ELEVENLABS_API_KEY || null,
+  elevenlabsSttModel: process.env.ELEVENLABS_STT_MODEL || 'scribe_v1',
+  openaiApiKey: process.env.OPENAI_API_KEY || null,
+  openaiSttModel: process.env.OPENAI_STT_MODEL || 'whisper-1',
+
   timezone: process.env.TIMEZONE || 'Asia/Tashkent',
   dailyTime: process.env.DAILY_TIME || '20:00', // HH:MM
   reelsPerDay: Number(process.env.REELS_PER_DAY || 3),

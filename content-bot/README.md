@@ -48,6 +48,17 @@ Windsor.ai API kaliti berilsa, bot statistikani avtomatik olishga ham harakat qi
 
 Boshqa har qanday matn — brend kontekstini biladigan AI bilan oddiy suhbat.
 
+## Nimalarni yuborish mumkin
+
+- **Matn** — hamma joyda.
+- **Ovozli xabar, audio fayl, dumaloq video** — bot matnga aylantiradi, "🎙 Tushundim: …" deb ko'rsatadi
+  va xuddi yozgandek qabul qiladi (savollarga javob, keys, suhbat). `.env` da `ELEVENLABS_API_KEY`
+  (o'zbek tilini yaxshiroq taniydi) yoki `OPENAI_API_KEY` kerak.
+- **Hujjatlar** — PDF, Word (.docx), .txt, .md (20 MB gacha). Pasport va keys bosqichida, yoki savolga javob sifatida.
+  Skanerlangan (rasm ko'rinishidagi) PDF dan ham Claude matnni o'qishga harakat qiladi.
+- **Notion link** — sahifa botning integratsiyasiga ulangan bo'lishi kerak.
+- **Skrinshotlar** — statistika vaqtida (rasm yoki fayl sifatida).
+
 ## Notion tuzilmasi (allaqachon yaratilgan)
 
 - **Hujjatlar** — Brend pasport, Zapusk rejasi, Auditoriya tahlili, Saboqlar
@@ -86,5 +97,6 @@ hostingda bu papka o'chib ketmasligi kerak (persistent disk). Kontentning o'zi N
 | `MAX_ITERATIONS` | `3` | Bir g'oya necha marta qayta yozilib sinaladi |
 | `ALLOWED_USER_ID` | — | Faqat shu Telegram ID ga javob beradi |
 | `WINDSOR_API_KEY` | — | Instagram statistikasini avtomatik olish |
+| `ELEVENLABS_API_KEY` / `OPENAI_API_KEY` | — | Ovozli xabarlarni matnga aylantirish |
 
 Savollarni o'zgartirish: `src/questions.js`.

@@ -6,6 +6,7 @@ const db = require('./notion');
 const ai = require('./ai');
 const windsor = require('./windsor');
 const Q = require('./questions');
+const media = require('./media');
 
 const bot = new Bot(cfg.telegramToken);
 const { REEL } = db;
@@ -332,11 +333,8 @@ async function finishStats() {
 }
 
 async function downloadImage(fileId) {
-  const file = await bot.api.getFile(fileId);
-  const res = await fetch(`https://api.telegram.org/file/bot${cfg.telegramToken}/${file.file_path}`);
-  if (!res.ok) throw new Error(`Rasmni yuklab bo'lmadi (${res.status})`);
-  const buf = Buffer.from(await res.arrayBuffer());
-  const ext = (file.file_path.split('.').pop() || 'jpg').toLowerCase();
+  const { buffer: buf, path: filePath } = await media.download(bot.api, fileId);
+  const ext = (filePath.split('.').pop() || 'jpg').toLowerCase();
   const mediaType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
   return { mediaType, data: buf.toString('base64') };
 }
@@ -419,11 +417,11 @@ bot.callbackQuery(/.*/, async (ctx) => {
     case 'pp':
       if (id === 'qa') {
         store.set({ step: 'passport_q', qIndex: 0, answers: [] });
-        await say(`Zo'r! ${Q.PASSPORT.length} ta savol beraman. Batafsil javob bering — qancha ko'p yozsangiz, kontent shuncha aniq bo'ladi. Ovozli xabar emas, matn yozing.`);
+        await say(`Zo'r! ${Q.PASSPORT.length} ta savol beraman. Batafsil javob bering — qancha ko'p yozsangiz, kontent shuncha aniq bo'ladi. Matn yozishingiz yoki ovozli xabar yuborishingiz mumkin 🎙`);
         return askQuestion(Q.PASSPORT, 0, '🧬 Savol');
       }
       store.set({ step: 'passport_doc', docBuffer: [] });
-      return say('Brend pasport hujjatingizni yuboring: matn, .txt/.md fayl yoki Notion link.\n\nNotion link bo\'lsa: sahifada ••• → Connections → botning integratsiyasini qo\'shing, aks holda o\'qiy olmayman.');
+      return say('Brend pasport hujjatingizni yuboring: matn, ovozli xabar, PDF, Word (.docx), .txt/.md fayl yoki Notion link.\n\nNotion link bo\'lsa: sahifada ••• → Connections → botning integratsiyasini qo\'shing, aks holda o\'qiy olmayman.');
     case 'cs':
       if (id === 'qa') {
         store.set({ step: 'case_q', qIndex: 0, answers: [] });
@@ -431,7 +429,7 @@ bot.callbackQuery(/.*/, async (ctx) => {
       }
       if (id === 'doc') {
         store.set({ step: 'case_doc', docBuffer: [] });
-        return say('Keys haqidagi barcha ma\'lumotni yuboring: matn, .txt/.md fayl yoki Notion link. Tugagach "✅ Tayyor" ni bosing.');
+        return say('Keys haqidagi barcha ma\'lumotni yuboring: matn, ovozli xabar, PDF, Word (.docx), .txt/.md fayl yoki Notion link. Tugagach "✅ Tayyor" ni bosing.');
       }
       if (id === 'more') return startCase();
       if (id === 'done') return runAudienceAndIdeas();
@@ -468,6 +466,7 @@ bot.callbackQuery(/.*/, async (ctx) => {
 });
 
 // ================= Xabarlar =================
+const QA_STEPS = ['passport_q', 'case_q', 'passport_followup', 'case_followup'];
 bot.on(['message:photo', 'message:document'], async (ctx) => {
   const s = store.get();
   const doc = ctx.message.document;
@@ -482,22 +481,45 @@ bot.on(['message:photo', 'message:document'], async (ctx) => {
     });
   }
 
-  if ((s.step === 'passport_doc' || s.step === 'case_doc') && doc && /\.(txt|md|markdown)$/i.test(doc.file_name || '')) {
-    const file = await ctx.api.getFile(doc.file_id);
-    const res = await fetch(`https://api.telegram.org/file/bot${cfg.telegramToken}/${file.file_path}`);
-    return collectDoc(ctx, await res.text());
+  const acceptsDoc = ['passport_doc', 'case_doc', ...QA_STEPS].includes(s.step);
+  if (acceptsDoc && doc) {
+    if (doc.file_size && doc.file_size > 20 * 1024 * 1024) return ctx.reply('Fayl juda katta (Telegram botlar 20 MB gacha yuklay oladi).');
+    const { buffer } = await media.download(ctx.api, doc.file_id);
+    const isPdf = /\.pdf$/i.test(doc.file_name || '') || doc.mime_type === 'application/pdf';
+    const extract = () => media.documentToText(buffer, doc.file_name || '', doc.mime_type || '');
+    const content = isPdf ? await busy('PDF ni o\'qiyapman…', extract) : await extract();
+    if (content === null) return ctx.reply('Bu fayl turini o\'qiy olmayman. PDF, Word (.docx), .txt yoki .md yuboring — yoki matnni nusxalab tashlang.');
+    if (!content.trim()) return ctx.reply('Fayldan matn topilmadi (balki u rasm ko\'rinishida skanerlangan). Matnini nusxalab yuboring.');
+    if (QA_STEPS.includes(s.step)) return handleAnswer(content);
+    return collectDoc(ctx, content);
   }
-  if (s.step === 'passport_doc' || s.step === 'case_doc') {
-    return ctx.reply('Hozircha .txt yoki .md fayl, oddiy matn yoki Notion linkni qabul qilaman. PDF/Word bo\'lsa — matnini nusxalab yuboring.');
-  }
-  return ctx.reply('Skrinshotlarni statistika vaqtida yuboring (/statistika).');
+  if (isImage) return ctx.reply('Skrinshotlarni statistika vaqtida yuboring (/statistika).');
+  return ctx.reply('Faylni pasport yoki keys bosqichida yuboring (/pasport yoki /keys).');
 });
 
-bot.on('message:voice', (ctx) => ctx.reply('Hozircha ovozli xabarlarni tushunmayman — iltimos, matn bilan yozing.'));
+// Ovozli xabar, audio fayl, dumaloq video -> matn
+bot.on(['message:voice', 'message:audio', 'message:video_note'], async (ctx) => {
+  const m = ctx.message;
+  const item = m.voice || m.audio || m.video_note;
+  if (!media.canTranscribe()) {
+    return ctx.reply('Ovozli xabarlar hali yoqilmagan (.env da ELEVENLABS_API_KEY yoki OPENAI_API_KEY kerak). Hozircha matn bilan yozing.');
+  }
+  if (item.file_size && item.file_size > 20 * 1024 * 1024) return ctx.reply('Audio juda katta (20 MB gacha).');
+  const { buffer, path: filePath } = await media.download(ctx.api, item.file_id);
+  const filename = m.voice ? 'voice.ogg' : (m.audio && m.audio.file_name) || filePath.split('/').pop();
+  const t = await busy('Ovozli xabarni tinglayapman…', () => media.transcribe(buffer, filename));
+  if (!t) return ctx.reply('Ovozdan matn chiqmadi. Qaytadan yozib ko\'ring yoki matn bilan yuboring.');
+  await say(`🎙 Tushundim:\n«${t.length > 1500 ? t.slice(0, 1500) + '…' : t}»`);
+  return handleText(ctx, t);
+});
 
 bot.on('message:text', async (ctx) => {
   const t = ctx.message.text.trim();
   if (t.startsWith('/')) return ctx.reply('Bunday buyruq yo\'q. /holat ni bosing.');
+  return handleText(ctx, t);
+});
+
+async function handleText(ctx, t) {
   const s = store.get();
 
   // G'oya xabariga "yoqdi" deb javob
@@ -528,7 +550,7 @@ bot.on('message:text', async (ctx) => {
       return say(answer);
     }
   }
-});
+}
 
 bot.catch(async (err) => {
   console.error('[bot] xato:', err.error || err);
